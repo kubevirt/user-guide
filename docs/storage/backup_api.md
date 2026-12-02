@@ -129,7 +129,7 @@ A tracker cannot be deleted while a backup that references it is running.
 
 ### VirtualMachineBackup
 
-A `VirtualMachineBackup` runs a single backup. Only one backup can run per VM at a time. The VM must be running: a backup of a stopped VM remains `Progressing` with reason `Initializing` until the VM starts.
+A `VirtualMachineBackup` runs a single backup. Only one backup can run per VM at a time. By default the VM must be running: a backup of a stopped VM remains `Progressing` with reason `Initializing` until the VM starts unless [offline backups](#offline-backups) are enabled.
 
 | Field | Description |
 |---|---|
@@ -344,11 +344,80 @@ kubectl delete vmbackup example-backup
 
 If the backup is not deleted within `ttlDuration`, KubeVirt cancels the backup and removes the export. The backup is marked `Failed` and the tracker is not updated. This also applies to a backup deleted after its `ttlDuration` has passed. `ttlDuration` counts from the creation of the backup, including any time it spends waiting to start.
 
+## Offline backups
+
+With the `OfflineIncrementalBackup` feature gate enabled, KubeVirt can back up a **stopped** VMs directly. This lets you take incremental backups during maintenance windows, or of VMs that are normally kept off, without falling back to a full copy each time.
+
+Offline backup uses the same `VirtualMachineBackup` and `VirtualMachineBackupTracker` resources as online backup, with no offline-specific fields. KubeVirt selects offline mode automatically when the backup's source VM has no running instance; the same backup YAML works whether the VM is running or stopped.
+
+### Enabling offline backups
+
+`OfflineIncrementalBackup` is an alpha [feature gate](../cluster_admin/activating_feature_gates.md) and requires `IncrementalBackup` to be enabled as well:
+
+```yaml
+apiVersion: kubevirt.io/v1
+kind: KubeVirt
+metadata:
+  name: kubevirt
+  namespace: kubevirt
+spec:
+  configuration:
+    developerConfiguration:
+      featureGates:
+        - IncrementalBackup
+        - OfflineIncrementalBackup
+```
+
+Offline backup requires the VM to have CBT fully initialized, not just selected for it. CBT is set up while the VM runs, so the VM must have been started at least once with CBT enabled: its `status.changedBlockTracking.state` must be `Enabled`. A VM that was selected for CBT but has never run stays in `Initializing` and cannot be backed up offline (see [Enabling CBT](#enabling-cbt)).
+
+The checkpoint used for an incremental offline backup comes from a previous backup recorded in the tracker. That previous backup can be either online or offline: checkpoints are interchangeable between the two paths, so you can start a chain with an online backup and continue it offline, or the reverse.
+
+### Taking an offline backup
+
+Stop the VM, then create a `VirtualMachineBackup` exactly as you would for a running VM:
+
+```bash
+virtctl stop example-vm
+```
+
+```yaml
+apiVersion: backup.kubevirt.io/v1beta1
+kind: VirtualMachineBackup
+metadata:
+  name: example-backup
+spec:
+  source:
+    apiGroup: backup.kubevirt.io
+    kind: VirtualMachineBackupTracker
+    name: example-tracker
+  mode: Push
+  pvcName: example-backup-pvc
+```
+
+KubeVirt detects that the VM is stopped and runs the backup in offline mode automatically. Both push (the default) and pull mode work the same as for a running VM, and the output format, file layout and [endpoints](#endpoints) are identical, so your existing restore and consumer tooling works unchanged.
+
+As with online backup, the type is decided per volume: a volume with no valid checkpoint (for example a newly hotplugged disk, or one left inconsistent by an unclean shutdown) falls back to a full backup while the others stay incremental. Check `status.includedVolumes` to see the type of each volume.
+
+### Completion
+
+- **Push mode** completes once all volumes have been written to the target PVC. Only then is the tracker's `latestCheckpoint` advanced; if the backup fails, the tracker is left unchanged.
+- **Pull mode** completes the same way as online pull mode: when the consumer deletes the `VirtualMachineBackup`. Deletion advances the tracker, and `ttlDuration` still applies, so a TTL expiry fails the backup without advancing the tracker.
+
+### VM lifecycle during an offline backup
+
+The VM must stay stopped while an offline backup runs, so KubeVirt holds it in place:
+
+- **Starting the VM is blocked** until the backup finishes. While a backup holds the VM, its name appears in `status.backupInProgress` and start requests are delayed, with a `StartHeld` event explaining why. If VM start is required the backup can be aborted by deleting the `VirtualMachineBackup`, which releases the VM.
+- **Deleting the VM aborts the backup.** The backup is marked `Failed` and the deletion proceeds.
+- **Restoring a snapshot is blocked** while a backup holds the VM, for the same reason.
+
+Only one offline backup can run for a given VM at a time; a second request for the same VM fails immediately.
+
 ## Interaction with other operations
 
 - **Live migration:** a backup and a migration do not run at the same time. A backup created during a migration waits for the migration to finish. A migration created during a backup waits, with the `migrationBlockedByBackup` condition, until the backup ends. A migration with `priority: system-critical`, such as one triggered by a node drain, cancels the running backup instead. The migration then waits for the backup PVC to be detached, for up to `migrationConfiguration.utilityVolumesTimeout` (default 150 seconds), measured from when the backup ends. CBT data is migrated with the VM, so incremental backups continue after migration.
 - **VM restart:** checkpoints and CBT data persist across a clean restart. After an unclean shutdown, affected volumes fall back to a full backup.
-- **VM shutdown:** if the VM stops while a backup is running, the backup fails.
+- **VM shutdown:** if the VM stops while an online backup is running, the backup fails. To back up a stopped VM, see [Offline backups](#offline-backups).
 - **Snapshot restore:** after restoring a VM from a `VirtualMachineSnapshot`, set `forceFullBackup: true` on the next backup.
 - **Re-enabling CBT:** writes made while CBT was disabled are not tracked. After CBT is enabled again, set `forceFullBackup: true` on the next backup.
 
