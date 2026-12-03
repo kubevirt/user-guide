@@ -5,6 +5,8 @@ performance during its execution would benefit from obtaining dedicated
 CPU resources. KubeVirt, relying on the Kubernetes CPU manager, is able
 to pin guest's vCPUs to the host's pCPUs.
 
+For dedicated CPU allocation through a DRA driver, see [Allocating dedicated CPUs with DRA](dra_cpu.md).
+
 ## [Kubernetes CPU manager](https://kubernetes.io/docs/tasks/administer-cluster/cpu-management-policies/)
 
 Kubernetes CPU manager is a mechanism that affects the scheduling of
