@@ -16,7 +16,7 @@ Reviewing the following will prepare you for contributing:
 * If this is your first step in the world of open source, consider reading the CNCF's [Start Contributing to Open Source](https://contribute.cncf.io/contributors/getting-started/) page for an introduction to key concepts.
 * You should be comfortable with Git. Most contributions follow the GitHub workflow of fork, branch, commit, open pull request, review changes, and merge to work effectively in the KubeVirt community.  If you're new to git, [git-scm.com](https://git-scm.com/doc) has a nice set of tutorials.
 * Familiarize yourself with the various repositories of the [KubeVirt](https://github.com/kubevirt) GitHub organization.
-* Try one of our [quick start labs](https://kubevirt.io/user-guide/) on [killercoda](https://killercoda.com/kubevirt), [minikube](https://kubevirt.io/quickstart_minikube/), or [kind](https://kubevirt.io/quickstart_kind/).
+* Try one of our [quick start labs](quickstarts.md).
 * See the [Other ways to contribute](#other-ways-to-contribute) section below.
 
 Other contributor guides for code contributors:
