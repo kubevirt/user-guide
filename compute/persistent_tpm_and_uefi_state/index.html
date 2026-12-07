@@ -2685,6 +2685,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#volume-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Volume mode
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#access-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Access mode
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#notes" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4009,6 +4031,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#volume-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Volume mode
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#access-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Access mode
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#notes" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4169,6 +4213,34 @@ As of v1.0.0, KubeVirt supports using a PVC to persist those files. KubeVirt usu
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">      </span><span class="nt">featureGates</span><span class="p">:</span>
 <a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">VMPersistentState</span>
 </code></pre></div></p>
+<h3 id="volume-mode">Volume mode<a class="headerlink" href="#volume-mode" title="Permanent link">&para;</a></h3>
+<p>Backend storage PVCs are always <code>Filesystem</code>. <code>Block</code> is not supported, and a
+<code>volumeClaimTemplate</code> requesting it is overridden. <code>Block</code> support has been proposed, but
+no design has been found that is reliable, race-free, and still fits in a single volume:
+libvirt persists TPM and UEFI state as regular files that the source and target
+virt-launcher pods must agree on across a live migration. Treat <code>Filesystem</code> as a hard
+requirement rather than as a gap that is about to be filled.</p>
+<p>This is rarely a real constraint. A
+<a href="https://github.com/kubevirt/containerized-data-importer/blob/main/doc/storageprofile.md">storage profile</a>
+that only advertises <code>Block</code> is usually an omission, not a limitation of the storage: CSI
+drivers that provision raw block volumes almost always serve the same pool as filesystem
+volumes, formatting and mounting the device instead of handing it to the pod raw. Adding
+the missing <code>Filesystem</code> claim property sets to the storage profile is normally all it
+takes. To confirm first, try provisioning a 10Mi <code>Filesystem</code> PVC from that storage class
+by hand: if it binds and a pod can mount it, the storage class is a valid
+<code>vmStateStorageClass</code>.</p>
+<h3 id="access-mode">Access mode<a class="headerlink" href="#access-mode" title="Permanent link">&para;</a></h3>
+<p>KubeVirt reads the access mode from the storage profile of the storage class, looking only
+at <code>claimPropertySets</code> entries whose volume mode is <code>Filesystem</code>. RWX is used if any such
+entry offers it, otherwise RWO. If the storage profile is missing, empty, or lists no
+<code>Filesystem</code> entry, the fallback is RWX when <code>vmStateStorageClass</code> is set, and RWO when it
+is not.</p>
+<p>RWO is enough for every backend storage feature, including live migration: when the PVC is
+not RWX, KubeVirt creates a second PVC for the migration target and hands the state over
+during the migration.</p>
+<p>This is why a missing <code>Filesystem</code> entry is the first thing to check when the backend
+storage PVC stays <code>Pending</code>: it sends KubeVirt to the RWX fallback, which storage that
+only does RWO will never satisfy.</p>
 <h3 id="notes">Notes:<a class="headerlink" href="#notes" title="Permanent link">&para;</a></h3>
 <h4 id="snapshot-and-restore-compatibility">Snapshot and restore compatibility<a class="headerlink" href="#snapshot-and-restore-compatibility" title="Permanent link">&para;</a></h4>
 <p>Since KubeVirt v1.4, VirtualMachines that use backend state storage support both online and offline snapshots. These snapshots can be successfully restored as long as they are restored back into the same VirtualMachine.</p>
@@ -4191,26 +4263,6 @@ Here's a portion of a VM definition that includes a persistent TPM:
 <a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">          </span><span class="nt">tpm</span><span class="p">:</span>
 <a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">            </span><span class="nt">persistent</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 </code></pre></div></p>
-<p>In order for the persistent tpm volume to be created successfully you must ensure your storage classes and <a href="https://github.com/kubevirt/containerized-data-importer/blob/main/doc/storageprofile.md">storage profiles</a> are configured correctly.<br />
-The persistent tpm volume will be created with the below access mode if one of the constraints for the access mode is true.</p>
-<ul>
-<li>
-<p>RWX (ReadWriteMany):</p>
-<ul>
-<li>the respective storage profile has any <code>claimPropertySet</code> in <code>claimPropertySets</code> with Filesystem volume mode and RWX access mode.</li>
-<li>the kubevirt cluster config has <code>VMStateStorageClass</code> set and the storage profile does not exist.</li>
-<li>the kubevirt cluster config has <code>VMStateStorageClass</code> set and the storage profile exists but <code>claimPropertySets</code> is an empty list.</li>
-</ul>
-</li>
-<li>
-<p>RWO (ReadWriteOnce):</p>
-<ul>
-<li>the respective storage profile has <code>claimPropertySets</code> where all <code>claimPropertySet</code> in <code>claimPropertySets</code> have Filesystem volume mode and RWO access mode but not RWX.</li>
-<li>the kubevirt cluster config has <code>VMStateStorageClass</code> <strong>unset</strong> and the storage profile does not exist.</li>
-<li>the kubevirt cluster config has <code>VMStateStorageClass</code> <strong>unset</strong> and the storage profile exists but <code>claimPropertySets</code> is an empty list.</li>
-</ul>
-</li>
-</ul>
 <h3 id="uses">Uses<a class="headerlink" href="#uses" title="Permanent link">&para;</a></h3>
 <ul>
 <li>The Microsoft Windows 11 installer requires the presence of a TPM device, even though it doesn't use this. Persistence is not required in this case however.</li>
