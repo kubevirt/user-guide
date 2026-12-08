@@ -318,6 +318,51 @@ permission in the **source** VM's namespace, as well as permission to create
     the resulting template. You should review and parameterize sensitive values
     before distributing the template.
 
+### Instance types and preferences
+
+How a template request handles the source VM's instance type and preference depends
+on their scope:
+
+| Source VM uses | What the template gets |
+|---|---|
+| A cluster-scoped instance type, preference, or both (`VirtualMachineClusterInstancetype`, `VirtualMachineClusterPreference`, or `kind` left out, which defaults to cluster-scoped) | References are kept. A kept instance type's name becomes an `INSTANCETYPE` parameter that defaults to the source VM's instance type. A kept preference keeps its name and is not a parameter. |
+| A namespaced instance type or preference (`VirtualMachineInstancetype`, `VirtualMachinePreference`), alone or with a cluster-scoped matcher | The VM is expanded, including the cluster-scoped matcher, because some settings, such as CPU topology, depend on the two together. CPU, memory and other settings are copied into the template, and the template has no instance type or preference reference. |
+
+If the source VM uses `inferFromVolume`, KubeVirt replaces it with the inferred
+name and kind when the VM is created, so the rows above apply to the inferred
+values.
+
+Kept references are not pinned to a revision, so VMs created from the template
+use the current version of the instance type and preference on the cluster.
+
+For example, a VM using `u1.small` and `fedora` gives a template like this:
+
+```yaml
+spec:
+  parameters:
+    - name: NAME
+      generate: expression
+      from: vm-[a-z0-9]{5}
+      required: true
+    - name: INSTANCETYPE
+      value: u1.small
+  virtualMachine:
+    metadata:
+      name: ${NAME}
+    spec:
+      instancetype:
+        kind: VirtualMachineClusterInstancetype
+        name: ${INSTANCETYPE}
+      preference:
+        kind: VirtualMachineClusterPreference
+        name: fedora
+```
+
+!!! Note
+    An expanded template does not depend on the original instance type or
+    preference. You can delete them and still create VMs from the template.
+    You can also move the template to another namespace or cluster.
+
 ### Example: Persistent storage with `DataVolumeTemplates`
 
 While `containerDisk` is useful for testing, production templates often use
@@ -365,12 +410,14 @@ spec:
 ### Using virtctl template create
 
 The `virtctl template create` command provides a shortcut for creating a
-template from an existing VM:
+`VirtualMachineTemplateRequest` from an existing VM:
 
 ```shell
-$ virtctl template create my-configured-vm
-virtualmachinetemplate.template.kubevirt.io/my-configured-vm created
+$ virtctl template create --vm-name my-configured-vm --name my-golden-vm
+virtualmachinetemplaterequest.template.kubevirt.io/my-configured-vm-abcde created
 ```
+
+The template is ready when the request's `Ready` condition is `True`.
 
 ## Converting OpenShift `Templates`
 
