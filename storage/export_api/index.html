@@ -4537,7 +4537,6 @@ field in the KubeVirt CR must be expanded by adding the <code>VMExport</code> to
 <ul>
 <li>PersistentVolumeClaims</li>
 <li>DataVolumes</li>
-<li>MemoryDump</li>
 </ul>
 <p>All other volume types are not exported. To avoid the export of inconsistent data, a Virtual Machine can only be exported while it is powered off. Any active VM exports will be terminated if the Virtual Machine is started. To export data from a running Virtual Machine you must first create a Virtual Machine Snapshot (see below).</p>
 <p>If the VM contains multiple volumes that can be exported, each volume will get its own URL links. If the VM contains no volumes that can be exported, the VMExport will go into a <code>Skipped</code> phase, and no export server is started.</p>

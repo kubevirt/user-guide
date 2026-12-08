@@ -2797,10 +2797,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#hot-plug-feature-gate" class="md-nav__link">
+  <a href="#utility-volumes-feature-gate" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Hot plug Feature Gate
+        Utility Volumes Feature Gate
       
     </span>
   </a>
@@ -2890,6 +2890,28 @@
     <span class="md-ellipsis">
       
         Retriggering the memory dump
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#live-migration-during-a-memory-dump" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Live migration during a memory dump
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#stopping-the-vm-during-a-memory-dump" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stopping the VM during a memory dump
       
     </span>
   </a>
@@ -4025,10 +4047,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#hot-plug-feature-gate" class="md-nav__link">
+  <a href="#utility-volumes-feature-gate" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Hot plug Feature Gate
+        Utility Volumes Feature Gate
       
     </span>
   </a>
@@ -4125,6 +4147,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#live-migration-during-a-memory-dump" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Live migration during a memory dump
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#stopping-the-vm-during-a-memory-dump" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stopping the VM during a memory dump
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#remove-memory-dump" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4191,10 +4235,11 @@ The Memory dump can be used to diagnose, identify and resolve issues in the VM. 
 <p><em>Note</em> This memory dump is not used for saving VM state and resuming it later.</p>
 </blockquote>
 <h2 id="prerequisites">Prerequisites<a class="headerlink" href="#prerequisites" title="Permanent link">&para;</a></h2>
-<h3 id="hot-plug-feature-gate">Hot plug Feature Gate<a class="headerlink" href="#hot-plug-feature-gate" title="Permanent link">&para;</a></h3>
-<p>The memory dump process mounts a PVC to the virt-launcher in order to get the output in that PVC, hence the hot plug volumes feature gate must be enabled. The
-<a href="../../cluster_admin/activating_feature_gates/#how-to-activate-a-feature-gate">feature gates</a>
-field in the KubeVirt CR must be expanded by adding the <code>HotplugVolumes</code> to it.</p>
+<h3 id="utility-volumes-feature-gate">Utility Volumes Feature Gate<a class="headerlink" href="#utility-volumes-feature-gate" title="Permanent link">&para;</a></h3>
+<p>The memory dump process attaches a PVC to the virt-launcher pod as a utility volume, in order to get the output in that PVC, hence the <code>UtilityVolumes</code> feature gate must be enabled.</p>
+<blockquote>
+<p><em>Note</em> Before KubeVirt v1.10, memory dumps required the <code>HotplugVolumes</code> feature gate instead.</p>
+</blockquote>
 <h2 id="virtctl-support">Virtctl support<a class="headerlink" href="#virtctl-support" title="Permanent link">&para;</a></h2>
 <h3 id="get-memory-dump">Get memory dump<a class="headerlink" href="#get-memory-dump" title="Permanent link">&para;</a></h3>
 <p>Now lets assume we have a running VM and the name of the VM is 'my-vm'.
@@ -4242,7 +4287,7 @@ also the PVC must have a <code>FileSystem</code> volume mode.</p>
 <a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">  </span><span class="nt">endTimestamp</span><span class="p">:</span><span class="w"> </span><span class="s">"2022-03-29T11:00:09Z"</span>
 <a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">  </span><span class="nt">fileName</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my-vm-my-pvc-20220329-110004</span>
 </code></pre></div></p>
-<p>During the process the volumeStatus on the VMI will be updated with the process information such as the attachment pod information and messages, if all goes well once the process is completed, the PVC is unmounted from the virt-launcher pod and the volumeStatus is deleted.
+<p>During the process the PVC is listed in the VMI <code>spec.utilityVolumes</code> with type <code>MemoryDump</code>, and the volumeStatus on the VMI will be updated with the process information such as the attachment pod information and messages. If all goes well, once the process is completed, the PVC is unmounted from the virt-launcher pod and the volumeStatus is deleted.
 A memory dump annotation will be added to the PVC with the memory dump file name.</p>
 <h3 id="retriggering-the-memory-dump">Retriggering the memory dump<a class="headerlink" href="#retriggering-the-memory-dump" title="Permanent link">&para;</a></h3>
 <p>Getting a new memory dump to the same PVC is possible without the need to use any flag:
@@ -4251,6 +4296,12 @@ A memory dump annotation will be added to the PVC with the memory dump file name
 <blockquote>
 <p><em>Note</em> Each memory-dump command will delete the previous dump in that PVC.</p>
 </blockquote>
+<h3 id="live-migration-during-a-memory-dump">Live migration during a memory dump<a class="headerlink" href="#live-migration-during-a-memory-dump" title="Permanent link">&para;</a></h3>
+<p>A live migration of the VM waits for the memory dump to finish and the PVC to be detached.
+If it is still attached after <code>migrations.utilityVolumesTimeout</code> seconds (150 by default) in the KubeVirt CR, the migration fails.
+The timeout can be overridden per migration with the <code>kubevirt.io/migrationUtilityVolumesTimeoutSeconds</code> annotation.</p>
+<h3 id="stopping-the-vm-during-a-memory-dump">Stopping the VM during a memory dump<a class="headerlink" href="#stopping-the-vm-during-a-memory-dump" title="Permanent link">&para;</a></h3>
+<p>A memory dump captures the memory of the running VM. If the VM stops or restarts before the dump completes, the memory dump request fails, and a new memory dump has to be requested.</p>
 <p>In order to get a memory dump to a different PVC you need to 'remove' the current memory-dump PVC and then do a new get with the new PVC name.</p>
 <h3 id="remove-memory-dump">Remove memory dump<a class="headerlink" href="#remove-memory-dump" title="Permanent link">&para;</a></h3>
 <p>As mentioned in order to remove the associated memory dump PVC you need to run a 'memory-dump remove' command. This will allow you to replace the current PVC and get the memory dump to a new one.</p>
@@ -4261,7 +4312,10 @@ A memory dump annotation will be added to the PVC with the memory dump file name
 You can manage the dump in one of the following ways:
 - Download the memory dump
 - Create a pod with troubleshooting tools that will mount the PVC and inspect it within the pod.
-- Include the memory dump in the VM Snapshot (will include both the memory dump and the disks) to save a snapshot of the VM in that point of time and inspect it when needed. (The VM Snapshot can be exported and downloaded).</p>
+- Export the PVC with the <a href="../../storage/export_api/">export API</a>.</p>
+<blockquote>
+<p><em>Note</em> Since KubeVirt v1.10, VM snapshots and VM exports no longer include the memory dump PVC.</p>
+</blockquote>
 <p>The output of the memory dump can be inspected with memory analysis tools for example <a href="https://github.com/volatilityfoundation/volatility3">Volatility3</a></p>
 
 
