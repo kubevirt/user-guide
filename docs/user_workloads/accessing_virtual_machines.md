@@ -285,7 +285,7 @@ instead, there is also a way of doing that in combination with `virtctl`.
    to the user. The executed SSH command can be viewed by increasing the verbosity (`-v 3`).
 
 ```shell
-virtctl ssh --local-ssh -v 3 vm/testvm/mynamespace
+virtctl ssh -v 3 vm/testvm/mynamespace
 ```
 
 2. The `virtctl port-forward` command provides an option to tunnel a single
