@@ -20,6 +20,7 @@ The KubeVirt User Guide is divided into the following sections:
 
 ## Try it out
 
+
 - Kubevirt on Killercoda: <https://killercoda.com/kubevirt>
 
 - Kubevirt on Minikube: <https://kubevirt.io/quickstart_minikube/>
