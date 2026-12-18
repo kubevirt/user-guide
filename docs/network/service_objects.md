@@ -116,11 +116,11 @@ You just need to create this `NodePort` service by using `kubectl`:
 Alternatively, the VirtualMachineInstance could be exposed using the
 `virtctl` command:
 
-    $ virtctl expose virtualmachineinstance vmi-ephemeral --name nodeport --type NodePort --port 27017 --target-port 22 --node-port 30000
+    $ virtctl expose virtualmachineinstance vmi-ephemeral --name nodeport --type NodePort --port 27017 --target-port 22
 
-Notes: \* If `--node-port` is not set, its value will be allocated
-dynamically (in the range above 30000) \* If the `--node-port` value is
-set, it must be unique across all services
+`virtctl expose` has no flag to choose the node port, so its value is
+allocated dynamically (in the range above 30000). To use a fixed node
+port, create the service from a manifest as shown above.
 
 The service can be listed by querying for the service objects:
 
