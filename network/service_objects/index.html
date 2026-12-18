@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../assets/favicon32x32.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../../stylesheets/extra.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -4120,11 +4120,11 @@ by creating a <code>NodePort</code> service:</p>
 </code></pre></div>
 <p>Alternatively, the VirtualMachineInstance could be exposed using the
 <code>virtctl</code> command:</p>
-<div class="highlight"><pre><span></span><code>$ virtctl expose virtualmachineinstance vmi-ephemeral --name nodeport --type NodePort --port 27017 --target-port 22 --node-port 30000
+<div class="highlight"><pre><span></span><code>$ virtctl expose virtualmachineinstance vmi-ephemeral --name nodeport --type NodePort --port 27017 --target-port 22
 </code></pre></div>
-<p>Notes: * If <code>--node-port</code> is not set, its value will be allocated
-dynamically (in the range above 30000) * If the <code>--node-port</code> value is
-set, it must be unique across all services</p>
+<p><code>virtctl expose</code> has no flag to choose the node port, so its value is
+allocated dynamically (in the range above 30000). To use a fixed node
+port, create the service from a manifest as shown above.</p>
 <p>The service can be listed by querying for the service objects:</p>
 <div class="highlight"><pre><span></span><code>$ kubectl get service
 NAME           TYPE       CLUSTER-IP      EXTERNAL-IP   PORT(S)           AGE
