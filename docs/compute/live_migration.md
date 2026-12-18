@@ -681,14 +681,15 @@ Before a vGPU-backed VMI can live migrate, complete all of the following:
    described in [Host Devices Assignment](../compute/host-devices.md#listing-permitted-devices). If the NVIDIA GPU Operator (or another plugin) advertises
    the resource, set `externalResourceProvider: true`. PCI GPU passthrough is not migratable; the
    device must appear as a mediated device.
-4. Enable the `VGPULiveMigration` feature gate (see below).
+4. Enable the `MDevVGPULiveMigration` feature gate (see below).
 
 Source and destination hosts must also satisfy [NVIDIA's vGPU migration requirements](https://docs.nvidia.com/vgpu/latest/grid-vgpu-release-notes-red-hat-el-kvm/validated-platforms.html#red-hat-el-vgpu-migration-support). In alpha,
 KubeVirt does not enforce those constraints when choosing a target.
 
 ### Enabling vGPU live migration
 
-Enable the `VGPULiveMigration` feature gate in the KubeVirt CR:
+Enable the `MDevVGPULiveMigration` feature gate in the KubeVirt CR. In KubeVirt v1.9 the feature gate
+was named `VGPULiveMigration`; it was renamed in v1.10.
 
 ```yaml
 apiVersion: kubevirt.io/v1
@@ -700,7 +701,7 @@ spec:
   configuration:
     developerConfiguration:
       featureGates:
-        - VGPULiveMigration
+        - MDevVGPULiveMigration
 ```
 
 Once enabled, migrate the VMI the same way as any other live-migratable VM (for example with a
