@@ -78,8 +78,6 @@
 
 ### Usability
 
-### Usability
-
 * How should the target personas interact with your project?
 
   VM owners and cluster admins alike - users of the project - should interact with KubeVirt primarily through Kubernetes native and KubeVirt-specific APIs and/or CLI.
