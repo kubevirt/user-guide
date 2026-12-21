@@ -13,6 +13,58 @@ The memory dump process attaches a PVC to the virt-launcher pod as a utility vol
 
 > *Note* Before KubeVirt v1.10, memory dumps required the `HotplugVolumes` feature gate instead.
 
+## Guest vmcoreinfo
+
+QEMU can expose a `vmcoreinfo` device, which adds an `etc/vmcoreinfo` fw_cfg entry
+the guest uses to publish a note about its own state. QEMU reads that note when
+it writes a memory dump, which makes the dump usable without post-processing:
+
+- Linux guests with KASLR: the `VMCOREINFO` ELF note carries
+  `NUMBER(phys_base)`, so `crash` finds the kernel load address instead of
+  guessing it.
+- Windows guests: QEMU refuses to write a dump in `win-dmp` format without the
+  note.
+
+The `VMCoreInfo` feature gate controls the device. When the gate is enabled,
+KubeVirt adds it to newly created VMIs unless they opt out or the cluster-wide
+disable is set. The setting is persisted in the VMI spec, so existing VMIs keep
+their behavior across guest reboots and live migrations. Restarting a VM creates
+a new VMI from the VM template, which gets the device while the gate is enabled.
+
+> *Note* `VMCoreInfo` is an alpha feature gate and is disabled by default.
+> Enable it in `spec.configuration.developerConfiguration.featureGates` to use
+> the device.
+
+Disable the device for a VMI:
+
+```yaml
+spec:
+  domain:
+    features:
+      vmcoreinfo:
+        enabled: false
+```
+
+Prevent newly created VMIs from using the device while the gate is enabled.
+This is applied when the VMI is created and wins over the per-VMI request:
+
+```yaml
+apiVersion: kubevirt.io/v1
+kind: KubeVirt
+spec:
+  configuration:
+    virtualMachineOptions:
+      disableVMCoreInfo: {}
+```
+
+> *Note* The device requires fw_cfg and is therefore not available on s390x,
+> where it is dropped. A VMI that requests it explicitly gets an admission
+> warning.
+
+> *Note* `virtctl memory-dump` still produces libvirt's default (ELF) dump
+> format. The `win-dmp` format is not exposed by the KubeVirt API yet; the
+> device is the prerequisite for it.
+
 ## Virtctl support
 
 ### Get memory dump
@@ -122,3 +174,6 @@ You can manage the dump in one of the following ways:
 > *Note* Since KubeVirt v1.10, VM snapshots and VM exports no longer include the memory dump PVC.
 
 The output of the memory dump can be inspected with memory analysis tools for example [Volatility3](https://github.com/volatilityfoundation/volatility3)
+
+For Linux guests, the [vmcoreinfo](#guest-vmcoreinfo) note lets `crash` open an
+ELF dump of a KASLR-enabled kernel without passing the physical base manually.
