@@ -312,6 +312,9 @@ and can be pushed to a registry:
 $ podman unshare skopeo copy oci-archive:example-vm.oci.tar docker://registry.example.com/vms/example-vm:latest
 ```
 
+To import the artifact into another cluster, see [Import API](import_api.md).
+Importing requires an artifact exported by KubeVirt v1.10 or later.
+
 #### Internal link certificates
 The export server certificate is valid for 7 days after which it is rotated by deleting the export server pod and associated secret and generating a new one. If for whatever reason the export server pod dies, the associated secret is also automatically deleted and a new pod and secret are generated. The VirtualMachineExport object status will be automatically updated to reflect the new certificate.
 
