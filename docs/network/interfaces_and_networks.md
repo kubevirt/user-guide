@@ -567,7 +567,11 @@ spec:
 VMs using SR-IOV NICs are migratable. During live migration, SR-IOV devices are automatically hot-unplugged from the source VM before migration starts, and then hot-plugged back on the target node after migration completes. This is handled automatically — no manual intervention is needed.
 
 ### passtBinding
-[v1.8.0] - Beta
+Releases:
+
+- v1.8: Beta
+- v1.9: Beta (enabled by default)
+- v1.11: GA
 
 [Plug A Simple Socket Transport](https://passt.top/passt/about/) is an enhanced
 alternative to [SLIRP](https://en.wikipedia.org/wiki/Slirp), providing user-space
@@ -618,7 +622,8 @@ When using a CNI/Network Provider that supports retaining the virt-launcher pod 
 
 #### Preconditions
 
-The `PasstBinding` [feature gate](../cluster_admin/activating_feature_gates.md#how-to-activate-a-feature-gate) must be enabled.
+On KubeVirt v1.8, the `PasstBinding` [feature gate](../cluster_admin/activating_feature_gates.md#how-to-activate-a-feature-gate) must be enabled.
+It is enabled by default from v1.9, and `passtBinding` is always available from v1.11.
 
 #### VM passt Network Interface
 ```yaml
