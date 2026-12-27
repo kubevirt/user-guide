@@ -1398,6 +1398,18 @@ is omitted entirely, use of IOThreads will be disabled. However, if any
 disk requests a dedicated IOThread, `ioThreadsPolicy` will be enabled
 and default to `shared`.
 
+!!! Note
+    As of KubeVirt v1.10, the `ioThreadsPolicy` API has been extended to support
+    `virtio-scsi` disks. Enable the `SCSIMultiIOThread`
+    [feature gate](../cluster_admin/activating_feature_gates.md#how-to-activate-a-feature-gate)
+    to receive additional IOThreads for SCSI disks when an `ioThreadsPolicy` is set.
+    
+    This feature gate is Alpha in v1.10.
+
+    SCSI disks share a single controller, so additional IOThreads are mapped directly to the
+    controller and cannot be assigned to individual disks. 
+    For this reason, the `dedicatedIOThread` disk setting is unsupported for SCSI.
+
 #### Shared
 
 An `ioThreadsPolicy` of `shared` indicates that KubeVirt should use one
@@ -1409,6 +1421,9 @@ Disks with `dedicatedIOThread` set to `true` will not use the shared
 thread, but will instead be allocated an exclusive thread. This is
 generally useful if a specific Disk is expected to have heavy I/O
 traffic, e.g. a database spindle.
+
+If `SCSIMultiIOThread` is enabled, the same shared thread is also
+assigned to the virtio-scsi controller.
 
 #### Auto
 
@@ -1431,6 +1446,34 @@ There is always guaranteed to be at least one thread for disks that will
 use the shared IOThreads pool. Thus if a sufficiently large number of
 disks have dedicated IOThreads assigned, `auto` and `shared` policies
 would essentially result in the same layout.
+
+If `SCSIMultiIOThread` is enabled, the SCSI controller is allocated the entire pool of auto IOThreads (capped at the number of vCPUs to prevent over-allocation) so virtqueues can be processed in parallel. However, since auto threads scale to the total number of disks (that don't request a `dedicatedIOThread`), VMs that request a large number of CPUs can result in creating excessively large thread pools. To combat this, a maximum auto pool size of 8 is applied. Users who wish to override this maximum can opt for the `supplementalPool` policy where an explicit pool size can be set.
+
+!!! Note
+    The value for the auto thread pool size maximum was chosen based on the
+    results from this [performance analysis](https://developers.redhat.com/blog/2025/06/23/feature-introduction-multiple-iothreads-openshift-virtualization#feature_details).
+
+By default, virtio-blk disks under the `auto` policy continue to receive
+a single IOThread in round-robin order. To give `virtio` disks the same multi-IOThread
+pool allocation that occurs for `scsi` disks using `auto`, set `multiIOThreadAutoPolicy.enabled` to `true` in the KubeVirt CR. If this configuration is set, disks using the `virtio` bus type will be allocated the same pool
+of auto threads as `scsi` disks, subject to the same thread pool maximum previously described.
+
+!!! Note
+    The new `multiIOThreadAutoPolicy` configuration
+    setting has no effect unless the `SCSIMultiIOThread` feature gate is
+    also enabled.
+
+```yaml
+apiVersion: kubevirt.io/v1
+kind: KubeVirt
+spec:
+  configuration:
+    developerConfiguration:
+      featureGates:
+        - SCSIMultiIOThread
+    multiIOThreadAutoPolicy:
+      enabled: true
+```
 
 #### SupplementalPool
 
@@ -1460,6 +1503,10 @@ ideal number of IOThreads is among 4-8, depending on the type of workload.
 This number depends on multiple factors, and needs to be determined by running
 some performance measurements. More details on the feature can be found
 [at this blog](https://developers.redhat.com/articles/2024/09/05/scaling-virtio-blk-disk-io-iothread-virtqueue-mapping#how_iothread_virtqueue_mapping_works).
+
+If `SCSIMultiIOThread` is enabled, the entire supplemental pool is
+shared with the virtio-scsi controller. This is the recommended policy
+for VMs that hotplug a large number of SCSI disks.
 
 
 #### IOThreads with Dedicated (pinned) CPUs
@@ -1644,12 +1691,70 @@ Disks will be assigned to IOThreads like this:
     emptydisk5:   2
     emptydisk6:   1
 
-**Note:** `dedicatedIOThreads` isn't currently supported for disks using `scsi` as bus type.
-If the field is set, then the webhook will complain with this error message:
-`IOThreads are not supported for disks on a %s bus`. The reason for this limitation
-consists that KubeVirt supports a single scsi controller for all the disks using the
-`scsi` bus, and QEMU does not support assigning each IOThreads to each scsi disks,
-instead they can only be assigned at the controller level.
+#### Auto IOThreads with virtio-scsi
+
+With the `SCSIMultiIOThread` feature gate enabled, the same `auto`
+policy can cover both virtio-blk and virtio-scsi disks:
+
+```yaml
+apiVersion: kubevirt.io/v1
+kind: VirtualMachineInstance
+metadata:
+  labels:
+    special: test-vmi
+  name: test-vmi
+spec:
+  domain:
+    ioThreadsPolicy: auto
+    cpu:
+      cores: 2
+    devices:
+      disks:
+      - disk:
+          bus: virtio
+        name: testdisk1
+      - disk:
+          bus: virtio
+        name: testdisk2
+      - disk:
+          bus: scsi
+        name: scsi-disk
+    machine:
+      type: ""
+    resources:
+      requests:
+        memory: 64M
+  volumes:
+  - name: testdisk1
+    persistentVolumeClaim:
+      claimName: testdisk1-pvc
+  - name: testdisk2
+    persistentVolumeClaim:
+      claimName: testdisk2-pvc
+  - name: scsi-disk
+    persistentVolumeClaim:
+      claimName: scsi-disk-pvc
+```
+
+This VMI has three disks and two vCPUs. The auto pool would normally
+include three threads (one per disk), but with `SCSIMultiIOThread`
+enabled the pool is capped at the number of vCPUs, so only two threads
+are used.
+
+When `multiIOThreadAutoPolicy` is disabled (the default), virtio-blk
+disks keep the legacy single-thread round-robin assignment, while the
+SCSI controller receives the full auto pool:
+
+    testdisk1:  1
+    testdisk2:  2
+    scsi-disk:  [1, 2]
+
+When `multiIOThreadAutoPolicy` is enabled, each virtio-blk disk also
+receives the same multi-IOThread pool:
+
+    testdisk1:  [1, 2]
+    testdisk2:  [1, 2]
+    scsi-disk:  [1, 2]
 
 ### Virtio Block Multi-Queue
 
