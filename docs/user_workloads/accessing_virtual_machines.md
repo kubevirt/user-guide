@@ -380,7 +380,7 @@ to craft a custom role, that only allows access to the console, VNC and
 port-forwarding.
 
 ```yaml
-apiVersion: rbac.authorization.k8s.io/v1beta1
+apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: allow-console-vnc-port-forward-access
