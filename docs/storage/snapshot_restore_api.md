@@ -97,9 +97,13 @@ You can verify your snapshot's state and composition by examining the following 
 
 **FEATURE STATE:** KubeVirt v1.10 (Alpha)
 
-External mode is alpha and must be enabled via the `ExternalVMSnapshot` and `UtilityVolumes` [feature gates](../cluster_admin/activating_feature_gates.md#how-to-activate-a-feature-gate).
+External mode is alpha and must be enabled by adding the `ExternalVMSnapshot` and `UtilityVolumes` [feature gates](../cluster_admin/activating_feature_gates.md#how-to-activate-a-feature-gate) to the KubeVirt CR.
 
-By default the guest filesystems stay frozen until every `VolumeSnapshot` is created, which can take a while on a VM with many disks. In External mode the guest is only frozen while QEMU switches the disks onto copy-on-write overlays. The guest keeps writing to the overlays while the `VolumeSnapshots` are taken from the unchanged disks, and the overlays are committed back into the disks once every `VolumeSnapshot` is ready.
+By default, the guest filesystems stay frozen until every `VolumeSnapshot` is created. This can be time consuming on a VM with many disks, and on Windows guests the Volume Shadow Copy Service (VSS) limits the freeze to 10 seconds.
+
+In External mode, the guest is frozen only while QEMU switches the disks onto copy-on-write overlays, usually for less than a second regardless of the number of disks. The guest keeps writing to the overlays while the `VolumeSnapshots` are taken from the unchanged disks, and the overlays are committed back into the disks once every `VolumeSnapshot` is ready.
+
+The overlays are kept on a temporary scratch PVC, and some operations are restricted [while they are active](#while-the-overlays-are-active).
 
 External mode only applies to a running VM with a connected guest agent. A snapshot of a stopped VM is rejected, and if the filesystems cannot be frozen the snapshot fails instead of falling back to a crash-consistent snapshot.
 
@@ -107,6 +111,8 @@ QEMU cannot put an overlay on some disks, so External mode rejects a VM that has
 
 - a `lun` disk
 - a writable `shareable` disk
+
+To take an External snapshot, set `snapshotMode` to `External`:
 
 ```yaml
 apiVersion: snapshot.kubevirt.io/v1beta1
@@ -121,7 +127,7 @@ spec:
     name: larry
 ```
 
-The snapshot is `Succeeded` and ready to restore once every `VolumeSnapshot` is ready. The overlays are committed after that, and the VM keeps `status.snapshotInProgress` set until the commit is done and the scratch PVC is deleted. Another snapshot of the VM waits until then.
+The snapshot is `Succeeded` and ready to restore once every `VolumeSnapshot` is ready. The overlays are committed after that, and the VM keeps `status.snapshotInProgress` set until the commit is done and the scratch PVC is deleted. Any other snapshot of the VM waits until this has completed.
 
 ### The scratch PVC
 
@@ -159,18 +165,18 @@ Only disks are put on overlays. The persistent TPM and EFI state of the VM and `
 
 ### Recovering a VM with uncommitted overlays
 
-If `virt-launcher` stops abruptly while the overlays are active, for example because it crashed or its node failed, the latest guest writes exist only in the overlays on the scratch PVC. The VM gets the `ManualRecoveryRequired` condition with reason `UncommittedOverlays`, and a snapshot that was not complete yet is marked as Failed.
+If `virt-launcher` stops abruptly while the overlays are active, for example because it crashed or its node failed, the latest guest writes exist only in the overlays on the scratch PVC. The VM gets the `ManualRecoveryRequired` condition with reason `UncommittedOverlays`, and a snapshot that was not complete yet is marked as `Failed`.
 
 ```yaml
 status:
   conditions:
-  - message: Uncommitted writes remain on scratch PVC `snap-scratch-...`. Starting the VM recovers them. ...
+  - message: Uncommitted writes remain on scratch PVC `snap-scratch-<VirtualMachineSnapshotContent UID>`. Starting the VM recovers them. If the recovery is refused, commit the overlays manually, then annotate the VM with snapshot.kubevirt.io/overlays-committed=<scratch PVC UID>, or restore a completed snapshot and accept losing writes newer than that snapshot.
     reason: UncommittedOverlays
     status: "True"
     type: ManualRecoveryRequired
 ```
 
-When the VM starts again, by its run strategy or with `virtctl start`, KubeVirt starts it on the overlays, commits them, and then removes the condition. Do not delete the scratch PVC or remove its finalizer.
+When the VM starts again, by its [run strategy](../compute/run_strategies.md) or with `virtctl start`, KubeVirt starts it on the overlays, commits them, and then removes the condition. Do not delete the scratch PVC or remove its finalizer.
 
 KubeVirt does not recover the overlays, and records a `FailedCreate` warning event on the VM, when a disk of the VM no longer uses the PVC it was snapshotted from. The VM then stays stopped until the overlays are recovered another way. If the VMI of the VM still exists, for example as `Failed` with the `Manual` run strategy, delete it first:
 
@@ -211,7 +217,8 @@ The commit runs with `qemu-img` while the VM stays stopped. Keep `ManualRecovery
 
     Check that each PVC still has the recorded UID. Stop if one differs.
 
-    > *Note* If the VM stopped while its overlays were being committed, some disks may have no overlay left. Those disks are already committed, and an overlay that remains is always safe to commit.
+    !!! Note
+        If the VM stopped while its overlays were being committed, some disks may have no overlay left. Those disks are already committed, and an overlay that remains is always safe to commit.
 
 3. For each overlay, start a pod with the scratch PVC and the matching disk PVC, using the `virt-launcher` image of the installed KubeVirt version. The example is for a `Filesystem` PVC holding `disk.img`:
 
@@ -256,15 +263,35 @@ The commit runs with `qemu-img` while the VM stays stopped. Keep `ManualRecovery
     kubectl -n $NS wait pod overlay-commit --for=condition=Ready --timeout=3m
     ```
 
-    For a `Block` PVC, attach it with `volumeDevices` and `devicePath: /dev/base` instead, and use `host_device` and `/dev/base` for the backing image below.
+    !!! Note
+        For a `Block` PVC, attach `base` with `volumeDevices` instead of `volumeMounts`:
+
+        ```yaml
+        volumeMounts:
+        - name: scratch
+          mountPath: /scratch
+        volumeDevices:
+        - name: base
+          devicePath: /dev/base
+        ```
 
 4. Commit the overlay and compare the result:
 
+    !!! Note
+        For a `Block` PVC, set these values in the commands below instead:
+
+        ```bash
+        BASE_DRIVER=host_device
+        BASE_FILE=/dev/base
+        ```
+
     ```bash
-    CHAIN="driver=qcow2,file.driver=file,file.filename=/scratch/ovl-$VOLUME.qcow2,backing.driver=raw,backing.file.driver=file,backing.file.filename=/base/disk.img"
+    BASE_DRIVER=file
+    BASE_FILE=/base/disk.img
+    CHAIN="driver=qcow2,file.driver=file,file.filename=/scratch/ovl-$VOLUME.qcow2,backing.driver=raw,backing.file.driver=$BASE_DRIVER,backing.file.filename=$BASE_FILE"
 
     kubectl -n $NS exec overlay-commit -- qemu-img commit -p -d --image-opts "$CHAIN"
-    kubectl -n $NS exec overlay-commit -- qemu-img compare --image-opts "$CHAIN" "driver=raw,file.driver=file,file.filename=/base/disk.img"
+    kubectl -n $NS exec overlay-commit -- qemu-img compare --image-opts "$CHAIN" "driver=raw,file.driver=$BASE_DRIVER,file.filename=$BASE_FILE"
     kubectl -n $NS delete pod overlay-commit
     ```
 
